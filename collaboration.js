@@ -62,8 +62,9 @@ const collaborationModule = (function () {
   var REGEN_CHOICES = [3, 5, 7, 14];
   var MONTHLY_CYCLE_CHOICES = [1, 2, 3, 6];
   var VLATE_CHOICES = [30, 60, 90, 120];
-  var PENALTY_EVENTS = ['miss', 'late', 'vlate', 'ko', 'void'];
+  var PENALTY_EVENTS = ['miss', 'late30', 'late60', 'late', 'vlate', 'ko', 'void'];
   var PENALTY_PERIODS = ['each', 'week', 'month', 'all'];
+  var PENALTY_MODES = ['from', 'every', 'once'];
   var MAX_PENALTY_RULES = 8;
 
   function clampInt(v, lo, hi, fb) {
@@ -81,11 +82,13 @@ const collaborationModule = (function () {
     x = x && typeof x === 'object' ? x : {};
     var ev = PENALTY_EVENTS.indexOf(x.event) >= 0 ? x.event : 'late';
     var pr = PENALTY_PERIODS.indexOf(x.period) >= 0 ? x.period : 'month';
+    var md = pr === 'each' ? 'from' : ((x.mode === 'every' || x.mode === 'once' || x.mode === 'from') ? x.mode : 'from');
     return {
       id: String(x.id || ('r' + (idx + 1))).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 16) || ('r' + (idx + 1)),
       event: ev,
       period: pr,
       allow: pr === 'each' ? 0 : clampInt(x.allow, 0, 20, 0),
+      mode: md,
       hearts: ev === 'ko' ? 0 : clampInt(x.hearts, 0, 5, 0),
       amount: clampInt(x.amount, 0, 100000000, 0),
       task: String(x.task || '').trim().slice(0, 60)
@@ -116,20 +119,25 @@ const collaborationModule = (function () {
     };
   }
   function penaltyPresetRules(kind) {
+    if (kind === 'streak') return [
+      { id: 'r1', event: 'late30', period: 'month', allow: 3, mode: 'from', hearts: 1, amount: 0, task: '' },
+      { id: 'r2', event: 'vlate', period: 'month', allow: 1, mode: 'every', hearts: 1, amount: 0, task: '' },
+      { id: 'r3', event: 'miss', period: 'each', allow: 0, mode: 'from', hearts: 1, amount: 20000, task: '' }
+    ];
     if (kind === 'standard') return [
-      { id: 'r1', event: 'miss', period: 'each', allow: 0, hearts: 1, amount: 20000, task: '' },
-      { id: 'r2', event: 'late', period: 'month', allow: 2, hearts: 1, amount: 10000, task: '' },
-      { id: 'r3', event: 'vlate', period: 'month', allow: 1, hearts: 1, amount: 15000, task: '' }
+      { id: 'r1', event: 'miss', period: 'each', allow: 0, mode: 'from', hearts: 1, amount: 20000, task: '' },
+      { id: 'r2', event: 'late', period: 'month', allow: 2, mode: 'from', hearts: 1, amount: 10000, task: '' },
+      { id: 'r3', event: 'vlate', period: 'month', allow: 1, mode: 'from', hearts: 1, amount: 15000, task: '' }
     ];
     if (kind === 'hearts') return [
-      { id: 'r1', event: 'miss', period: 'each', allow: 0, hearts: 1, amount: 0, task: '' },
-      { id: 'r2', event: 'late', period: 'week', allow: 2, hearts: 1, amount: 0, task: '' },
-      { id: 'r3', event: 'vlate', period: 'month', allow: 1, hearts: 1, amount: 0, task: '' }
+      { id: 'r1', event: 'miss', period: 'each', allow: 0, mode: 'from', hearts: 1, amount: 0, task: '' },
+      { id: 'r2', event: 'late', period: 'week', allow: 2, mode: 'from', hearts: 1, amount: 0, task: '' },
+      { id: 'r3', event: 'vlate', period: 'month', allow: 1, mode: 'from', hearts: 1, amount: 0, task: '' }
     ];
     return [
-      { id: 'r1', event: 'miss', period: 'each', allow: 0, hearts: 1, amount: 0, task: L('Bao nước / cà phê nhóm', 'Buy drinks for the group') },
-      { id: 'r2', event: 'late', period: 'month', allow: 2, hearts: 0, amount: 0, task: L('Chống đẩy 20 cái quay clip', 'Record 20 push-ups') },
-      { id: 'r3', event: 'ko', period: 'each', allow: 0, hearts: 0, amount: 0, task: L('Khao cả phòng 1 chầu', 'Treat the whole room') }
+      { id: 'r1', event: 'miss', period: 'each', allow: 0, mode: 'from', hearts: 1, amount: 0, task: L('Bao nước / cà phê nhóm', 'Buy drinks for the group') },
+      { id: 'r2', event: 'late', period: 'month', allow: 2, mode: 'from', hearts: 0, amount: 0, task: L('Chống đẩy 20 cái quay clip', 'Record 20 push-ups') },
+      { id: 'r3', event: 'ko', period: 'each', allow: 0, mode: 'from', hearts: 0, amount: 0, task: L('Khao cả phòng 1 chầu', 'Treat the whole room') }
     ];
   }
   var FREQ = { daily: 'Mỗi ngày', weekdays: 'Thứ 2 – Thứ 6' };
@@ -402,6 +410,8 @@ const collaborationModule = (function () {
   function penaltyEventLabel(ev, cfg) {
     var vl = vlateThresholdLabel(cfg);
     if (ev === 'miss') return L('Không check-in', 'Missed day');
+    if (ev === 'late30') return L('Đi muộn nhẹ (≤30p)', 'Slightly late (≤30m)');
+    if (ev === 'late60') return L('Đi muộn vừa (31p–1H)', 'Moderate late (31–60m)');
     if (ev === 'late') return L('Đi muộn (≤' + vl + ')', 'Late (≤' + vl + ')');
     if (ev === 'vlate') return L('Quá giờ (>' + vl + ')', 'Overdue (>' + vl + ')');
     if (ev === 'ko') return L('Hết tim / Vỡ streak (KO)', 'Out of hearts / KO');
@@ -414,14 +424,24 @@ const collaborationModule = (function () {
     if (p === 'month') return L('tháng', 'month');
     return L('tích lũy', 'overall');
   }
+  function penaltyModeLabel(m) {
+    if (m === 'every') return L('Cứ mỗi N lần', 'Every N times');
+    if (m === 'once') return L('1 lần khi đạt N', 'Once at N');
+    return L('Từ lần N trở đi', 'From Nth onward');
+  }
   function penaltyRuleSentence(r, cfg, currency) {
     var cur = currency || (cfg && cfg.penalties && cfg.penalties.currency) || 'đ';
-    var ev = penaltyEventLabel(r.event, cfg);
+    var ev = penaltyEventLabel(r.event, cfg), target = (r.allow || 0) + 1, mode = r.mode || 'from';
+    var pLbl = penaltyPeriodLabel(r.period);
     var cond = r.period === 'each'
       ? (ev + ' (' + L('mỗi lần', 'each time') + ')')
-      : (r.allow > 0
-          ? (ev + ' &gt; ' + r.allow + ' ' + L('lần / ', 'times / ') + penaltyPeriodLabel(r.period))
-          : (ev + ' (' + L('theo ' + penaltyPeriodLabel(r.period), 'per ' + penaltyPeriodLabel(r.period)) + ')'));
+      : mode === 'every'
+        ? (ev + ' · ' + fmtMsg('cứ mỗi {n} lần / {p}', 'every {n} times / {p}', { n: target, p: pLbl }))
+        : mode === 'once'
+          ? (ev + ' · ' + fmtMsg('đạt {n} lần / {p} (1 lần)', 'at {n} times / {p} (once)', { n: target, p: pLbl }))
+          : (target > 1
+              ? (ev + ' · ' + fmtMsg('từ lần {n} trở đi / {p}', 'from #{n} onward / {p}', { n: target, p: pLbl }))
+              : (ev + ' (' + L('theo ' + pLbl, 'per ' + pLbl) + ')'));
     var eff = [];
     if (r.hearts > 0 && r.event !== 'ko') eff.push('−' + r.hearts + ' ♥');
     if (r.amount > 0) eff.push('+' + fmtFund(r.amount, cur));
@@ -466,10 +486,14 @@ const collaborationModule = (function () {
         var ck = ri + '|' + pkey;
         counts[ck] = (counts[ck] || 0) + 1;
         var allow = rl.period === 'each' ? 0 : (rl.allow || 0);
-        if (counts[ck] > allow) {
+        var target = allow + 1, rMode = rl.period === 'each' ? 'from' : (rl.mode || 'from');
+        var matched = rMode === 'every' ? (counts[ck] % target === 0)
+                    : rMode === 'once'  ? (counts[ck] === target)
+                    : (counts[ck] >= target);
+        if (matched) {
           var hl = evType === 'ko' ? 0 : (rl.hearts || 0);
           var amt = rl.amount || 0;
-          var rec = { date: day, event: evType, ruleId: rl.id, nth: counts[ck], allow: allow, period: rl.period, hearts: hl, amount: amt, task: rl.task || '' };
+          var rec = { date: day, event: evType, ruleId: rl.id, nth: counts[ck], allow: allow, target: target, mode: rMode, period: rl.period, hearts: hl, amount: amt, task: rl.task || '' };
           penalties.push(rec);
           (penByDay[day] = penByDay[day] || []).push(rec);
           if (hl > 0) { heartSum += hl; if (hl > heartMax) heartMax = hl; }
@@ -493,10 +517,15 @@ const collaborationModule = (function () {
       var ci = done[day] && typeof done[day] === 'object' ? done[day] : null;
       var li = ci ? lateInfo(ci, commitAt(member, day), day, cfg.cutoff, vlateM) : null;
       var tier = li ? li.tier : 'ok';
+      var mins = li ? (li.mins || 0) : 0;
       if (tier === 'late' || tier === 'vlate') {
-        var pr = applyPenaltyEvent(tier, day);
-        if (pr.heartSum > 0) {
-          hearts -= pr.heartSum;
+        var evs = [tier];
+        if (mins > 0 && mins <= 30) evs.push('late30');
+        else if (mins > 30 && mins <= 60) evs.push('late60');
+        var heartSum = 0;
+        evs.forEach(function (ev) { heartSum += applyPenaltyEvent(ev, day).heartSum; });
+        if (heartSum > 0) {
+          hearts -= heartSum;
           if (hearts <= 0) {
             streak = 0; hearts = max; kos++; run = 0;
             applyPenaltyEvent('ko', day);
@@ -850,7 +879,7 @@ const collaborationModule = (function () {
   function penaltySummary(room, c, ym, memberFilter) {
     var cfg = room.cfg || DEFAULT_CFG, pen = cfg.penalties || DEFAULT_PENALTIES;
     var cur = pen.currency || 'đ', rows = [], items = [], totAmt = 0, totCount = 0, totHearts = 0, totTasks = 0;
-    var byEv = { miss: 0, late: 0, vlate: 0, ko: 0, void: 0 };
+    var byEv = { miss: 0, late: 0, late30: 0, late60: 0, vlate: 0, ko: 0, void: 0 };
     (room.members || []).forEach(function (m) {
       if (memberFilter && memberFilter !== 'all' && m.uid !== memberFilter) return;
       var st = c.states && c.states[m.uid], list = (st && st.penalties || []).filter(function (p) { return !ym || monthKey(p.date) === ym; });
@@ -858,7 +887,7 @@ const collaborationModule = (function () {
       list.forEach(function (p) {
         amt += p.amount || 0; hl += p.hearts || 0; if (p.task) tk++;
         if (byEv[p.event] != null) byEv[p.event]++;
-        items.push({ m: m, date: p.date, event: p.event, nth: p.nth, allow: p.allow, period: p.period, hearts: p.hearts, amount: p.amount, task: p.task });
+        items.push({ m: m, date: p.date, event: p.event, nth: p.nth, allow: p.allow, target: p.target, mode: p.mode, period: p.period, hearts: p.hearts, amount: p.amount, task: p.task });
       });
       totAmt += amt; totCount += list.length; totHearts += hl; totTasks += tk;
       rows.push({ m: m, count: list.length, amount: amt, heartLoss: hl, tasks: tk, items: list.slice().sort(function (a, b) { return a.date < b.date ? 1 : -1; }) });
@@ -1929,7 +1958,7 @@ const collaborationModule = (function () {
     var ps = penaltySummary(room, c, arc.month, arc.member), cur = ps.currency;
     var kpis = '<div class="hub-collab-pen-kpis">' +
       '<div class="hub-collab-mkpi is-pot"><span class="hub-collab-kicker">' + L('Tổng quỹ tháng', 'Monthly pot') + '</span><b>' + esc(fmtFund(ps.totalAmount, cur)) + '</b><small>' + esc(fmtMonthLabel(arc.month)) + '</small></div>' +
-      '<div class="hub-collab-mkpi is-warn"><span class="hub-collab-kicker">' + L('Lượt vi phạm phạt', 'Triggered penalties') + '</span><b>' + ps.totalCount + '</b><small>' + ps.byEv.miss + ' ' + L('lỡ', 'miss') + ' · ' + (ps.byEv.late + ps.byEv.vlate) + ' ' + L('muộn', 'late') + (ps.byEv.ko ? ' · ' + ps.byEv.ko + ' KO' : '') + '</small></div>' +
+      '<div class="hub-collab-mkpi is-warn"><span class="hub-collab-kicker">' + L('Lượt vi phạm phạt', 'Triggered penalties') + '</span><b>' + ps.totalCount + '</b><small>' + ps.byEv.miss + ' ' + L('lỡ', 'miss') + ' · ' + (ps.byEv.late + ps.byEv.late30 + ps.byEv.late60 + ps.byEv.vlate) + ' ' + L('muộn', 'late') + (ps.byEv.ko ? ' · ' + ps.byEv.ko + ' KO' : '') + '</small></div>' +
       '<div class="hub-collab-mkpi is-heart"><span class="hub-collab-kicker">' + L('Tim trừ / Thử thách', 'Hearts / Dares') + '</span><b>−' + ps.totalHeartLoss + ' ♥' + (ps.totalTasks ? ' · ' + ps.totalTasks + ' 📝' : '') + '</b><small>' + (ps.effectiveFrom ? L('Từ ', 'Since ') + fmtDay(ps.effectiveFrom) : L('Toàn lịch sử', 'All history')) + '</small></div>' +
     '</div>';
     var rulesStrip = pen.rules.length
@@ -1944,7 +1973,8 @@ const collaborationModule = (function () {
       var evRows = row.items.length
         ? '<ul class="hub-collab-pen-events">' + row.items.map(function (it) {
             var evCls = it.event === 'miss' || it.event === 'void' || it.event === 'ko' ? 'is-bad' : it.event === 'vlate' ? 'is-vlate' : 'is-late';
-            var cntTxt = it.period === 'each' ? '' : (' #' + it.nth + '/' + it.allow + ' ' + penaltyPeriodLabel(it.period));
+            var tgt = it.target || ((it.allow || 0) + 1);
+            var cntTxt = it.period === 'each' ? '' : (' #' + it.nth + ' (' + L('mốc ', 'at ') + tgt + '/' + penaltyPeriodLabel(it.period) + ')');
             var badges = [];
             if (it.hearts > 0) badges.push('<span class="hub-collab-pen-tag is-h">−' + it.hearts + ' ♥</span>');
             if (it.amount > 0) badges.push('<span class="hub-collab-pen-tag is-amt">+' + esc(fmtFund(it.amount, cur)) + '</span>');
@@ -2091,7 +2121,7 @@ const collaborationModule = (function () {
     var pcfg = dlgPreviewCfg(f), rules = f.penRules || [];
     var rowsHtml = rules.length
       ? '<div class="hub-collab-prules">' + rules.map(function (r, idx) {
-          var isEach = r.period === 'each', isKo = r.event === 'ko';
+          var isEach = r.period === 'each', isKo = r.event === 'ko', tgt = isEach ? 1 : ((r.allow || 0) + 1), rMode = r.mode || 'from';
           return '<div class="hub-collab-prule">' +
             '<div class="hub-collab-prule-grid">' +
               field(L('Vi phạm', 'Trigger'), '<select class="hub-collab-input" data-pr-idx="' + idx + '" data-pr-k="event">' +
@@ -2100,7 +2130,10 @@ const collaborationModule = (function () {
               field(L('Chu kỳ đếm', 'Reset period'), '<select class="hub-collab-input" data-pr-idx="' + idx + '" data-pr-k="period">' +
                 PENALTY_PERIODS.map(function (pr) { return '<option value="' + pr + '"' + (r.period === pr ? ' selected' : '') + '>' + penaltyPeriodLabel(pr) + '</option>'; }).join('') +
               '</select>') +
-              field(L('Miễn (lần)', 'Free grace'), '<input type="number" min="0" max="20" class="hub-collab-input" data-pr-idx="' + idx + '" data-pr-k="allow" value="' + (isEach ? 0 : (r.allow || 0)) + '"' + (isEach ? ' disabled' : '') + '>') +
+              field(L('Mốc (N lần)', 'Threshold (N)'), '<input type="number" min="1" max="21" class="hub-collab-input" data-pr-idx="' + idx + '" data-pr-k="target" value="' + tgt + '"' + (isEach ? ' disabled' : '') + '>') +
+              field(L('Kiểu tính', 'Trigger mode'), '<select class="hub-collab-input" data-pr-idx="' + idx + '" data-pr-k="mode"' + (isEach ? ' disabled' : '') + '>' +
+                PENALTY_MODES.map(function (md) { return '<option value="' + md + '"' + (rMode === md ? ' selected' : '') + '>' + penaltyModeLabel(md) + '</option>'; }).join('') +
+              '</select>') +
               field(L('Trừ tim', 'Heart loss'), isKo
                 ? '<div class="hub-collab-prule-stat">' + L('Đã về 0 ♥', 'Already KO') + '</div>'
                 : '<select class="hub-collab-input" data-pr-idx="' + idx + '" data-pr-k="hearts">' +
@@ -2132,6 +2165,7 @@ const collaborationModule = (function () {
         : '<div class="hub-collab-form">' +
             '<div class="hub-collab-presets">' +
               '<span>' + L('Mẫu nhanh:', 'Quick presets:') + '</span>' +
+              '<button type="button" class="hub-collab-btn" data-act="pen-preset" data-preset="streak">' + L('🔥 30p / 1h / Phạt quỹ', '🔥 30m / 1h / Pot') + '</button>' +
               '<button type="button" class="hub-collab-btn" data-act="pen-preset" data-preset="standard">' + L('⚖ Kỷ luật chuẩn', '⚖ Standard') + '</button>' +
               '<button type="button" class="hub-collab-btn" data-act="pen-preset" data-preset="hearts">' + L('♥ Chỉ phạt tim', '♥ Hearts only') + '</button>' +
               '<button type="button" class="hub-collab-btn" data-act="pen-preset" data-preset="dare">' + L('☕ Thử thách vui', '☕ Fun dares') + '</button>' +
@@ -2969,13 +3003,19 @@ const collaborationModule = (function () {
       var kind = el.getAttribute('data-preset') || 'standard';
       S.dlgForm.penEnabled = true;
       S.dlgForm.penRules = penaltyPresetRules(kind);
+      if (kind === 'streak') {
+        S.dlgForm.regenMode = 'monthly';
+        S.dlgForm.regenMonths = 1;
+        S.dlgForm.regenAmount = 1;
+        S.dlgForm.penVlate = 60;
+      }
       if (kind === 'dare' && S.dlgForm.penCur === 'đ') S.dlgForm.penCur = 'đ';
       paint();
     },
     'pen-add': function () {
       var rules = S.dlgForm.penRules || (S.dlgForm.penRules = []);
       if (rules.length >= MAX_PENALTY_RULES) return;
-      rules.push({ id: 'r' + Date.now().toString(36).slice(-5), event: 'late', period: 'month', allow: 2, hearts: 1, amount: 0, task: '' });
+      rules.push({ id: 'r' + Date.now().toString(36).slice(-5), event: 'late30', period: 'month', allow: 3, mode: 'from', hearts: 1, amount: 0, task: '' });
       paint();
     },
     'pen-del': function (el) {
@@ -3247,7 +3287,8 @@ const collaborationModule = (function () {
       var t = e.target, k, pIdx = t.getAttribute && t.getAttribute('data-pr-idx'), pK = t.getAttribute && t.getAttribute('data-pr-k');
       if (pIdx != null && pK && S.dlgForm && S.dlgForm.penRules && S.dlgForm.penRules[+pIdx]) {
         var rule = S.dlgForm.penRules[+pIdx];
-        rule[pK] = (pK === 'allow' || pK === 'hearts' || pK === 'amount') ? (parseInt(t.value, 10) || 0) : t.value;
+        if (pK === 'target') rule.allow = clampInt(t.value, 1, 21, 1) - 1;
+        else rule[pK] = (pK === 'allow' || pK === 'hearts' || pK === 'amount') ? (parseInt(t.value, 10) || 0) : t.value;
         var prevEl = root.querySelector('[data-pr-preview="' + (+pIdx) + '"]');
         if (prevEl) prevEl.innerHTML = penaltyRuleSentence(rule, dlgPreviewCfg(S.dlgForm), S.dlgForm.penCur);
         return;
@@ -3272,7 +3313,7 @@ const collaborationModule = (function () {
       if (pIdx != null && pK && S.dlgForm && S.dlgForm.penRules && S.dlgForm.penRules[+pIdx] && t.tagName === 'SELECT') {
         var r = S.dlgForm.penRules[+pIdx];
         r[pK] = pK === 'hearts' ? (+t.value || 0) : t.value;
-        if (pK === 'period' && r.period === 'each') r.allow = 0;
+        if (pK === 'period' && r.period === 'each') { r.allow = 0; r.mode = 'from'; }
         if (pK === 'event' && r.event === 'ko') r.hearts = 0;
         paint();
         return;
