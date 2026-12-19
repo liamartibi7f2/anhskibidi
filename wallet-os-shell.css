@@ -1,0 +1,12 @@
+/* Wider desktop workspace, with room at either edge of the viewport. */
+@media (min-width: 960px) {
+  .standalone-shell {
+    width: calc(100% - 2 * clamp(24px, 3.5vw, 64px));
+    max-width: 1440px;
+    padding-inline: 0;
+  }
+
+  #collab-mount .hub-collab-app {
+    max-width: 1240px;
+  }
+}
