@@ -170,7 +170,8 @@ const timeManagementModule = (function () {
   let _confirmCancelCb = null;
   let _ui          = new AbortController();   // document-level listeners of the current mount
 
-  let _view        = _lsGet(VIEW_KEY) === 'week' || _lsGet(VIEW_KEY) === 'month' ? _lsGet(VIEW_KEY) : 'day';
+  const _savedView  = _lsGet(VIEW_KEY);
+  let _view        = ['day', 'week', 'month'].includes(_savedView) ? _savedView : 'week';
   let _currentDate = _todayStr();
   let _timeBlocks  = [];
   let _customTags  = [];
@@ -183,7 +184,7 @@ const timeManagementModule = (function () {
   let _ptrY        = null;   // last mouse Y over the Day column (for Ctrl+V placement)
   let _wkd         = null;   // Week view: block being dragged back to the Inbox
   let _ibxSuppress = 0;      // swallow the click that follows a drag
-  let _ibxOpen     = (function () { const v = _lsGet(INBOX_OPEN_KEY); return v === null ? (typeof window !== 'undefined' && window.innerWidth >= 1000) : v === '1'; })();
+  let _ibxOpen     = _lsGet(INBOX_OPEN_KEY) === '1';
   const LEGACY_SOUNDS = ['https://www.soundjay.com/misc/sounds/bell-ringing-01.mp3', 'https://www.soundjay.com/misc/sounds/bell-ringing-02.mp3'];
   let _audio = {
     enabled: false,
@@ -199,7 +200,7 @@ const timeManagementModule = (function () {
 
   let _drag = null;
   let _suppressClickUntil = 0;
-  let _editingId = null;
+  let _editingId = null, _detailsDraft = null;
   let _confirmCb = null;
   let _savedRange = null;
   let _lastToday = _todayStr();
@@ -666,6 +667,7 @@ const timeManagementModule = (function () {
     _habStop();
     if (_toastTimer) { clearTimeout(_toastTimer);  _toastTimer = null; }
     _modalStack.length = 0;
+    _editingId = null; _detailsDraft = null;
     _returnFocus.clear();
     _flushSave();
   }
@@ -733,17 +735,21 @@ const timeManagementModule = (function () {
           '</div>' +
         '</div>' +
           '<div class="hub-tm-header-right">' +
-            '<div class="hub-tm-tools" role="group" aria-label="Planning tools">' +
-          '<button type="button" class="hub-tm-btn hub-tm-btn--tool" id="tm-btn-inbox" title="Inbox · tasks without a time (I)" aria-label="Inbox" aria-controls="hub-tm-inbox" aria-pressed="false" aria-keyshortcuts="I">' + ICON.inbox + '<span class="hub-tm-btn-label">Inbox</span><span class="hub-tm-ibx-badge" id="tm-inbox-badge" hidden></span></button>' +
+          '<button type="button" class="hub-tm-btn hub-tm-btn--primary hub-tm-new-task" id="tm-btn-new-task"><span aria-hidden="true">+</span> Task</button>' +
+          '<button type="button" class="hub-tm-btn hub-tm-inbox-trigger" id="tm-btn-inbox" title="Inbox · tasks without a time (I)" aria-label="Inbox" aria-controls="hub-tm-inbox" aria-pressed="false" aria-keyshortcuts="I">' + ICON.inbox + '<span class="hub-tm-btn-label">Inbox</span><span class="hub-tm-ibx-badge" id="tm-inbox-badge" hidden></span></button>' +
+          '<details class="hub-tm-more" id="tm-more">' +
+            '<summary class="hub-tm-btn hub-tm-more-trigger" id="tm-more-trigger" aria-label="More planning tools" title="More planning tools"><span aria-hidden="true">&hellip;</span></summary>' +
+            '<div class="hub-tm-more-panel" role="group" aria-label="Planning tools">' +
           '<button type="button" class="hub-tm-btn hub-tm-btn--tool" id="tm-btn-templates" title="Templates" aria-label="Templates">' + ICON.template + '<span class="hub-tm-btn-label">Templates</span></button>' +
           '<button type="button" class="hub-tm-btn hub-tm-btn--tool" id="tm-btn-set-time" title="Set Time (repeat blocks)" aria-label="Set Time">' + ICON.repeat + '<span class="hub-tm-btn-label">Set Time</span></button>' +
           '<button type="button" class="hub-tm-btn hub-tm-btn--tool" id="tm-btn-timeline" title="Timeline" aria-label="Timeline">' + ICON.timeline + '<span class="hub-tm-btn-label">Timeline</span></button>' +
           '<button type="button" class="hub-tm-btn hub-tm-btn--tool" id="tm-btn-roadmap" title="Roadmaps · plans, templates, archive" aria-label="Roadmap">' + ICON.road + '<span class="hub-tm-btn-label">Roadmap</span></button>' +
           '<button type="button" class="hub-tm-btn hub-tm-btn--tool" id="tm-btn-review" title="Weekly review" aria-label="Weekly review">' + ICON.review + '<span class="hub-tm-btn-label">Review</span></button>' +
-            '</div>' +
           '<button type="button" class="hub-tm-btn hub-tm-btn--outline hub-tm-btn--habitica" id="tm-btn-habitica" title="Habitica" aria-label="Habitica"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/><polyline points="8.5,12 11,14.5 15.5,9.5"/></svg><span class="hub-tm-btn-label">Habitica</span></button>' +
           '<button type="button" class="hub-tm-btn hub-tm-btn--focus" id="tm-btn-focus-mode" title="Focus Mode" aria-label="Focus Mode">' + ICON.focus + '<span class="hub-tm-btn-label">Focus</span></button>' +
-          '<button type="button" class="hub-tm-btn hub-tm-btn--outline hub-tm-btn--icon" id="tm-btn-settings" title="Settings" aria-label="Settings">' + ICON.gear + '</button>' +
+          '<button type="button" class="hub-tm-btn hub-tm-btn--outline hub-tm-btn--icon" id="tm-btn-settings" title="Settings" aria-label="Settings">' + ICON.gear + '<span class="hub-tm-btn-label">Settings</span></button>' +
+            '</div>' +
+          '</details>' +
           '</div>' +
         '</div>' +
       '</header>' +
@@ -1359,6 +1365,20 @@ const timeManagementModule = (function () {
     _bindGrid(_el('#hub-tm-grid-scroll'));
 
     // Header actions & dialogs
+    _el('#tm-btn-new-task').addEventListener('click', _openNewTask, sig);
+    const more = _el('#tm-more'), moreTrigger = _el('#tm-more-trigger');
+    more.addEventListener('click', function (e) {
+      if (e.target.closest('.hub-tm-more-panel button')) {
+        more.open = false;
+        moreTrigger.focus({ preventScroll: true });
+      }
+    }, { capture: true, signal: _ui.signal });
+    document.addEventListener('pointerdown', function (e) {
+      if (more.open && !more.contains(e.target)) more.open = false;
+    }, sig);
+    more.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && more.open) { e.preventDefault(); e.stopPropagation(); more.open = false; moreTrigger.focus(); }
+    }, sig);
     _el('#tm-btn-focus-mode').addEventListener('click', _openFocus);
     _el('#tm-btn-focus-exit').addEventListener('click', function () { _closeModal(_el('#hub-tm-focus-panel')); });
     _el('.hub-tm-focus-backdrop').addEventListener('click', function () { _closeModal(_el('#hub-tm-focus-panel')); });
@@ -1508,6 +1528,7 @@ const timeManagementModule = (function () {
     const i = _modalStack.indexOf(el);
     if (i > -1) _modalStack.splice(i, 1);
     if (el.id === 'hub-tm-settings-modal') _stopSample();
+    if (el.id === 'hub-tm-details-modal') { _editingId = null; _detailsDraft = null; }
     if (el.id === 'hub-tm-focus-panel' && _focusTimer) { clearInterval(_focusTimer); _focusTimer = null; }
     if (el.id === 'hub-tm-timeline-drawer') { _el('#hub-tm-timeline-scrim').classList.remove('is-open'); if (_tlTimer) { clearInterval(_tlTimer); _tlTimer = null; } _tlDragEnd(); _tl.editId = ''; _tl.qe = null; _tl.slotPick = null; _ibxMenuClose(); }
     const back = _returnFocus.get(el);
@@ -1788,7 +1809,7 @@ const timeManagementModule = (function () {
     _updatePast();
   }
   function _focusBlock(id) {
-    const n = _el('.hub-tm-block[data-block-id="' + id + '"]');
+    const n = _el('[data-block-id="' + id + '"][tabindex]');
     if (n) n.focus({ preventScroll: true });
   }
 
@@ -2158,19 +2179,10 @@ const timeManagementModule = (function () {
     const btn = _el('#hub-tm-pulse');
     if (!btn) return;
     _pulseLast = [sk, planned];
-    const has = Object.keys(sk.stats).length, need = Math.round(STREAK_MIN * 100), st = sk.state[sk.today], t = _tierAt(sk.cur);
-    let html = '', say = [];
-    if (has) {
-      html += '<span class="hub-tm-pulse-streak' + (sk.cur > 0 ? ' is-live' : '') + '"' + (t ? ' data-tier="' + t.k + '"' : '') + '>' + ICON.flame + '<b>' + sk.cur + 'd</b></span>';
-      say.push('streak ' + sk.cur + ' day' + (sk.cur === 1 ? '' : 's'));
-      if (st === 'rest') { html += '<span class="hub-tm-pulse-rest">Rest</span>'; say.push('rest day'); }
-      else {
-        html += '<i class="hub-tm-meter' + (st === 'hit' ? ' is-hit' : '') + '" style="--p:' + Math.min(100, sk.todayPct) + ';--t:' + need + '" aria-hidden="true"></i><b>' + (st === 'hit' ? '\u2713' : sk.todayPct + '%') + '</b>';
-        say.push('today ' + sk.todayPct + '%');
-      }
-    }
-    if (planned > 0) { html += '<span class="hub-tm-pulse-plan"><b>' + _fmtDur(planned) + '</b></span>'; say.push('planned ' + _fmtDur(planned)); }
-    if (!html) html = '<span class="hub-tm-pulse-rest">Stats</span>';
+    const waiting = _inbox.length;
+    let html = '<span class="hub-tm-pulse-plan"><b>' + _fmtDur(planned) + '</b> planned</span>';
+    if (waiting) html += '<span class="hub-tm-pulse-waiting">' + waiting + ' unscheduled</span>';
+    const say = [_fmtDur(planned) + ' planned' + (waiting ? ', ' + waiting + ' unscheduled' : '')];
     btn.innerHTML = html + '<i class="hub-tm-pulse-caret" aria-hidden="true"></i>';
     const open = btn.getAttribute('aria-expanded') === 'true', label = (say.length ? say.join(' · ') : 'Stats');
     btn.title = (open ? 'Hide' : 'Show') + ' stats · ' + label;
@@ -2417,24 +2429,28 @@ const timeManagementModule = (function () {
   }
 
   function _mainCol() { return _el('#hub-tm-main-col'); }
-  function _yToMins(y) {
-    const col = _mainCol();
+  function _yToMins(y, column) {
+    const col = column || _mainCol();
     if (!col) return 0;
     return _clamp((y - col.getBoundingClientRect().top) / HOUR_H * 60, 0, DAY_MINS);
   }
 
   function _onPointerDown(e) {
-    if (_view === 'week') { _wkDown(e); return; }
-    if (_view !== 'day' || _drag) return;
+    if ((_view !== 'day' && _view !== 'week') || _drag || _wkd || _ibx) return;
+    const week = _view === 'week';
+    if (week && e.target.closest('.hub-tm-week-block')) { _wkDown(e); return; }
+    const weekCol = week ? e.target.closest('.hub-tm-week-day') : null;
+    if (week && !weekCol) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
-    if (!e.target.closest('.hub-tm-main-col') || e.target.closest('.hub-tm-block-delete') || e.target.closest('.hub-tm-block-check') || e.target.closest('.hub-tm-bk-toggle') || e.target.closest('.hub-tm-bk-panel')) return;
+    if ((!week && !e.target.closest('.hub-tm-main-col')) || e.target.closest('.hub-tm-block-delete') || e.target.closest('.hub-tm-block-check') || e.target.closest('.hub-tm-bk-toggle') || e.target.closest('.hub-tm-bk-panel')) return;
     const blockEl = e.target.closest('.hub-tm-block');
     if (blockEl && blockEl.classList.contains('is-open')) return;     // roll the checklist up first, then move / resize
     const block = blockEl ? _blockById(blockEl.getAttribute('data-block-id')) : null;
     if (blockEl && !block) return;
     const grip = e.target.closest('.hub-tm-block-grip');
-    const raw = _yToMins(e.clientY);
+    const raw = _yToMins(e.clientY, weekCol);
     const d = {
+      weekCol: weekCol, date: weekCol ? weekCol.getAttribute('data-date') : _currentDate,
       mode: !block ? 'create' : grip ? (grip.classList.contains('hub-tm-block-grip--top') ? 'resize-top' : 'resize-bottom') : 'move',
       pointerId: e.pointerId, pointerType: e.pointerType,
       x0: e.clientX, y0: e.clientY, lastY: e.clientY, lastX: e.clientX,
@@ -2443,7 +2459,7 @@ const timeManagementModule = (function () {
       bounds: null, active: false, timer: null, scrollTimer: null, ghost: null, cur: null
     };
     if (!block) {
-      d.bounds = _freeBounds(_currentDate, raw);
+      d.bounds = _freeBounds(d.date, raw);
       if (d.bounds[1] - d.bounds[0] < MIN_DUR) return;           // pressed on a gap that is too small
     } else d.bounds = _neighbourBounds(block);
     _drag = d;
@@ -2481,16 +2497,19 @@ const timeManagementModule = (function () {
     if (d.mode === 'create') {
       const tag = _tagOrFallback(_activeTagId);
       const g = document.createElement('div');
-      g.className = 'hub-tm-block hub-tm-block--ghost';
+      g.className = d.weekCol ? 'hub-tm-week-block hub-tm-week-ghost' : 'hub-tm-block hub-tm-block--ghost';
+      g.setAttribute('aria-hidden', 'true');
       g.style.cssText = _tagStyle(tag);
-      g.innerHTML = '<div class="hub-tm-block-body"><span class="hub-tm-block-time"></span><span class="hub-tm-block-title">' + _esc(tag.label) + '</span></div>';
-      _mainCol().appendChild(g);
+      g.innerHTML = d.weekCol
+        ? '<span class="hub-tm-week-block-time"></span><span class="hub-tm-week-block-title">' + _esc(tag.label) + '</span>'
+        : '<div class="hub-tm-block-body"><span class="hub-tm-block-time"></span><span class="hub-tm-block-title">' + _esc(tag.label) + '</span></div>';
+      (d.weekCol || _mainCol()).appendChild(g);
       d.ghost = g;
     } else {
       d.el.classList.add('hub-tm-block--busy');
       if (d.mode === 'move') _sectionEl.classList.add('is-blk-drag');
     }
-    _dgOpen(d);
+    if (!d.weekCol) _dgOpen(d);
     _applyDragAt(d.lastY);
   }
 
@@ -2790,7 +2809,7 @@ const timeManagementModule = (function () {
   function _applyDragAt(clientY) {
     const d = _drag;
     if (!d || !d.active) return;
-    const m = _yToMins(clientY);
+    const m = _yToMins(clientY, d.weekCol);
     let s, e, limited = false;
     if (d.mode === 'create') {
       const lo = Math.min(d.raw0, m), hi = Math.max(d.raw0, m);
@@ -2828,7 +2847,7 @@ const timeManagementModule = (function () {
     if (!n) return;
     n.style.top = Math.round(s / 60 * HOUR_H) + 'px';
     n.style.height = Math.max(18, Math.round((e - s) / 60 * HOUR_H)) + 'px';
-    const lbl = n.querySelector('.hub-tm-block-time');
+    const lbl = n.querySelector(d.weekCol ? '.hub-tm-week-block-time' : '.hub-tm-block-time');
     if (lbl) lbl.textContent = _toTime(s) + ' – ' + _toTime(e);
   }
 
@@ -2868,7 +2887,10 @@ const timeManagementModule = (function () {
     if (d.el) d.el.classList.remove('hub-tm-block--busy', 'hub-tm-block--ibx');
     _wkEnd();
     _clearDrag();
-    if (wasActive) { _suppressClickUntil = performance.now() + 350; _renderDayBlocks(); }
+    if (wasActive) {
+      _suppressClickUntil = performance.now() + 350;
+      if (!d.weekCol) _renderDayBlocks();
+    }
   }
 
   function _onPointerUp(e) {
@@ -2889,7 +2911,7 @@ const timeManagementModule = (function () {
       if (d.ghost && d.ghost.parentNode) d.ghost.parentNode.removeChild(d.ghost);
       const cur = d.cur, mode = d.mode, block = d.block, orig = d.orig;
       _clearDrag();
-      if (mode === 'create') _addBlock(cur.s, cur.e);
+      if (mode === 'create') _addBlock(cur.s, cur.e, d.date);
       else {
         if (cur.s !== orig.s || cur.e !== orig.e) {
           block.startTime = _toTime(cur.s);
@@ -2906,7 +2928,7 @@ const timeManagementModule = (function () {
     // Plain click / tap
     const mode = d.mode, raw = d.raw0, wasTouch = d.pointerType === 'touch';
     _clearDrag();
-    if (mode === 'create' && !wasTouch) {
+    if (mode === 'create' && !wasTouch && !d.weekCol) {
       _suppressClickUntil = performance.now() + 250;
       const b = _freeBounds(_currentDate, raw);
       let s = _snap(raw, 'down');
@@ -2917,16 +2939,16 @@ const timeManagementModule = (function () {
     // click on a block falls through to the 'click' handler → opens details
   }
 
-  function _addBlock(s, e) {
+  function _addBlock(s, e, date) {
     const tag = _tagOrFallback(_activeTagId);
     const b = {
-      id: _newId(), date: _currentDate, tagId: tag.id === FALLBACK_TAG.id ? 'work' : tag.id,
+      id: _newId(), date: date || _currentDate, tagId: tag.id === FALLBACK_TAG.id ? 'work' : tag.id,
       startTime: _toTime(s), endTime: _toTime(e), title: tag.label, subtitle: '', createdAt: Date.now()
     };
     _timeBlocks.push(b);
     _scheduleSave();
-    _renderDayBlocks();
-    _updateSummary();
+    if (_view === 'week') _renderGrid({ scroll: false });
+    else { _renderDayBlocks(); _updateSummary(); }
     _focusBlock(b.id);
     _dropFx(b.id);
     return b;
@@ -3070,6 +3092,7 @@ const timeManagementModule = (function () {
     if (sum) sum.textContent = n ? _fmtDur(mins) + ' to place' : '';
     if (btn) { btn.setAttribute('aria-pressed', String(_ibxOpen)); btn.setAttribute('aria-label', 'Inbox' + (n ? ', ' + n + ' waiting' : '')); }
     if (panel) panel.classList.toggle('is-open', _ibxOpen);
+    if (_pulseLast) _pulseRender(_pulseLast[0], _pulseLast[1]);
     const ae = document.activeElement;
     if (!(!force && ae && ae.classList && ae.classList.contains('hub-tm-ibx-edit') && list.contains(ae))) {   // a title is being edited
       list.innerHTML = n ? _ibxView().map(_ibxItemHtml).join('')
@@ -4386,13 +4409,44 @@ const timeManagementModule = (function () {
     });
   }
 
+  function _detailsBlock() { return _detailsDraft || _blockById(_editingId); }
+
+  function _openNewTask() {
+    const date = _currentDate, tag = _tagOrFallback(_activeTagId), blocks = _others(date);
+    const fits = function (s, dur) {
+      return s + dur <= DAY_MINS && !blocks.some(function (o) { return s < o.e && s + dur > o.s; });
+    };
+    const preferred = 9 * 60;
+    let s = preferred, dur = CREATE_DUR;
+    for (; s < DAY_MINS && !fits(s, dur); s += SNAP) {}
+    if (s >= DAY_MINS) for (s = 0; s < preferred && !fits(s, dur); s += SNAP) {}
+    if (s >= DAY_MINS || !fits(s, dur)) {
+      dur = MIN_DUR;
+      for (s = 0; s < DAY_MINS && !fits(s, dur); s += SNAP) {}
+    }
+    const hasSlot = s < DAY_MINS;
+    _detailsDraft = { id: _newId(), date: date, tagId: tag.id === FALLBACK_TAG.id ? 'work' : tag.id, title: '', subtitle: '', startTime: hasSlot ? _toTime(s) : '', endTime: hasSlot ? _toTime(s + dur) : '' };
+    _showDetails(_detailsDraft);
+    if (!hasSlot) _el('#hub-tm-details-error').textContent = 'No free slot on this date. Pick another date or adjust your schedule.';
+  }
+
   function _openDetails(id) {
     const b = _blockById(id);
     if (!b) return;
-    _editingId = id;
+    _detailsDraft = null;
+    _showDetails(b);
+  }
+
+  function _showDetails(b) {
+    _editingId = b.id;
+    const creating = !!_detailsDraft;
+    _el('#hub-tm-details-heading').textContent = creating ? 'New task' : 'Edit task';
+    _el('#tm-btn-details-delete').hidden = creating;
+    _el('#tm-btn-details-inbox').hidden = creating;
+    _el('#tm-btn-details-save').textContent = creating ? 'Create task' : 'Save changes';
     _el('#tm-details-title').value = b.title || '';
     _el('#tm-details-date').value = b.date;
-    _el('#tm-details-start').value = _toTime(_toMins(b.startTime));
+    _el('#tm-details-start').value = b.startTime ? _toTime(_toMins(b.startTime)) : '';
     _el('#tm-details-end').value = b.endTime === '24:00' ? '00:00' : b.endTime;
     _el('#hub-tm-details-error').textContent = '';
     _el('#block-desc-editor').innerHTML = _sanitizeHtml(b.subtitle);
@@ -4411,7 +4465,7 @@ const timeManagementModule = (function () {
 
   /* Live header, colour, status pills and the 24-hour context strip */
   function _syncDetails() {
-    const b = _blockById(_editingId), dlg = _el('#hub-tm-details-modal .hub-tm-inspector');
+    const b = _detailsBlock(), dlg = _el('#hub-tm-details-modal .hub-tm-inspector');
     if (!b || !dlg) return;
     const pick = _el('#hub-tm-details-tags .hub-tm-tag-pick[aria-pressed="true"]');
     const tag = _tagOrFallback(pick ? pick.getAttribute('data-tag-id') : b.tagId);
@@ -4460,7 +4514,7 @@ const timeManagementModule = (function () {
   }
 
   function _saveDetails() {
-    const b = _blockById(_editingId), err = _el('#hub-tm-details-error');
+    const b = _detailsBlock(), err = _el('#hub-tm-details-error');
     if (!b) return;
     const date = _el('#tm-details-date').value;
     const st = _el('#tm-details-start').value, en = _el('#tm-details-end').value;
@@ -4486,6 +4540,7 @@ const timeManagementModule = (function () {
     _ckCommit(b);
     b.done = wantDone;
     if (!wantDone) b.gp = 0;
+    if (_detailsDraft) { b.createdAt = Date.now(); _timeBlocks.push(b); }
     _scheduleSave();
     _closeModal(_el('#hub-tm-details-modal'));
     _renderGrid({ animate: false, scroll: false });
