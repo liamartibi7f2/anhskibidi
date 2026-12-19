@@ -1,0 +1,91 @@
+/* Load after time-management.css in either shell. */
+html[data-theme="cyberpunk"] #time-management {
+  --tm-calendar-chrome: color-mix(in srgb, var(--accent-primary) 6%, var(--bg-elevated));
+  --tm-calendar-controls: var(--bg-deep);
+  --tm-calendar-rule: var(--tm-accent-line);
+  --tm-calendar-event-surface: var(--bg-deep);
+}
+
+html[data-theme="solar-zen"] #time-management {
+  --tm-calendar-chrome: var(--bg-elevated);
+  --tm-calendar-controls: var(--bg-surface);
+  --tm-calendar-rule: var(--tm-line-strong);
+  --tm-calendar-event-surface: var(--bg-elevated);
+}
+
+html[data-theme="lofi-twilight"] #time-management {
+  --tm-calendar-chrome: color-mix(in srgb, var(--accent-primary) 10%, var(--bg-elevated));
+  --tm-calendar-controls: var(--bg-surface);
+  --tm-calendar-rule: var(--tm-accent-line);
+  --tm-calendar-rule-style: dashed;
+  --tm-calendar-event-surface: var(--bg-elevated);
+  --tm-calendar-event-seam: dashed;
+}
+
+html[data-theme="ember-noir"] #time-management {
+  --tm-calendar-chrome: color-mix(in srgb, var(--ember-brass, var(--accent-primary)) 8%, var(--bg-elevated));
+  --tm-calendar-controls: var(--bg-deep);
+  --tm-calendar-rule: var(--ember-brass-line, var(--tm-accent-line));
+  --tm-calendar-event-surface: var(--bg-deep);
+}
+
+html body.theme-optimized #time-management {
+  --tm-calendar-chrome: var(--bg-deep);
+  --tm-calendar-controls: var(--bg-deep);
+  --tm-calendar-rule: var(--accent-primary);
+  --tm-calendar-rule-style: solid;
+  --tm-calendar-event-surface: var(--bg-deep);
+  --tm-calendar-event-seam: solid;
+}
+
+#time-management :is(.hub-tm-header, .hub-tm-toolbar) {
+  background-color: var(--tm-calendar-chrome, var(--bg-elevated));
+}
+
+#time-management .hub-tm-toolbar {
+  border-block-end-color: var(--tm-calendar-rule, var(--tm-line));
+}
+
+#time-management :is(.hub-tm-date-selector, .hub-tm-view-switcher) {
+  background-color: var(--tm-calendar-controls, var(--bg-deep));
+  border-color: var(--tm-calendar-rule, var(--tm-line-strong));
+  border-style: var(--tm-calendar-rule-style, solid);
+}
+
+html[data-theme="solar-zen"] body:not(.theme-optimized) #time-management .hub-tm-view-switcher {
+  background-color: transparent;
+  border-color: transparent;
+}
+
+/* Keep the tag tint and leave the original drag and overdue feedback in place. */
+#time-management :is(.hub-tm-block, .hub-tm-week-block):not(:where(
+  .hub-tm-block--busy, .hub-tm-block--ghost, .hub-tm-week-ghost, .hub-tm-block--drop, .is-overdue
+)) {
+  background-color: color-mix(in srgb, var(--tm-c) calc(var(--tm-k) * var(--tm-tint-scale) * 1%), var(--tm-calendar-event-surface, var(--bg-surface)));
+  border-block-start-style: var(--tm-calendar-event-seam, solid);
+}
+
+#time-management .hub-tm-month-chip {
+  background-color: color-mix(in srgb, var(--tm-c) 18%, var(--tm-calendar-event-surface, var(--bg-surface)));
+}
+
+#time-management #hub-tm-details-modal .hub-tm-inspector {
+  border-inline-start-color: var(--tm-calendar-rule, var(--tm-line));
+}
+
+#time-management #hub-tm-details-modal :is(.hub-tm-insp-hero, .hub-tm-insp-foot) {
+  background-color: var(--tm-calendar-chrome, var(--bg-elevated));
+  border-color: var(--tm-calendar-rule, var(--tm-line));
+}
+
+html[data-theme="ember-noir"] body:not(.theme-optimized) #time-management #hub-tm-details-modal .hub-tm-insp-hero::before {
+  height: 5px;
+  background: none;
+  border-block-start: 5px double var(--tm-c);
+}
+
+/* Keep keyboard focus outside Lo-Fi's selected-view stitching. */
+html[data-theme="lofi-twilight"] #time-management .hub-tm-view-btn[aria-pressed="true"]:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
